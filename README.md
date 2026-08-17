@@ -1,6 +1,8 @@
 # GFA Detokenizer for PC
 
-Converts GFA-BASIC3 tokenized `.GFA` source files back into readable `.LST` listings — the format the Atari ST GFA-BASIC editor saves programs in. Produces a syntactically valid, indented GFA-BASIC source listing, including comments, `PROCEDURE` blocks, and control-flow structure.
+![GFA Detokenizer](app_image.jpg)
+
+Converts GFA-BASIC tokenized `.gfa` source files back into readable `.lst` listings — the format the Atari ST GFA-BASIC editor saves programs in. Produces a syntactically valid, indented GFA-BASIC source listing, including comments, `PROCEDURE` blocks, and control-flow structure.
 
 ## Requirements
 
@@ -11,16 +13,19 @@ Converts GFA-BASIC3 tokenized `.GFA` source files back into readable `.LST` list
 
 **Windows:** Double-click `start_app.bat` — it creates a local `.venv` and installs dependencies from `requirements.txt`, then launches the app. If `.venv` isn't set up yet, `start_app.bat` automatically triggers `install.bat` first; you can also run `install.bat` directly ahead of time if you just want dependencies installed without launching the app. Command-line arguments are passed through, e.g. `start_app.bat source.gfa --identify`.
 
+**GUI:** run with no arguments. Source is Browse-only (pick a `.gfa` file; typing a path directly isn't allowed). Output defaults to the same name with a `.lst` extension in the same folder as the source, and is freely editable before you click Convert.
+
 **Manual (any platform):**
 
 ```
 python gfa_detokenizer.py source.gfa
 python gfa_detokenizer.py source.gfa -o output.lst
 python gfa_detokenizer.py source.gfa --identify
-
-GUI: run with no arguments (requires PySimpleGUI)
-     Note: Output files are created in the same directory as the input file
 ```
+
+## Building a standalone .exe
+
+`build.bat` builds `dist\GFA Detokenizer.exe` via PyInstaller (no console window, custom icon) — no need to wait on the GitHub release workflow. It creates the `.venv` first if needed, generates `icon.ico` via `make_icon.py` if missing, then runs PyInstaller against `GFA Detokenizer.spec`.
 
 ## Examples
 
@@ -29,16 +34,25 @@ python gfa_detokenizer.py {filename}.gfa
     -> writes {filename}.lst
 
 python gfa_detokenizer.py {filename}.gfa --identify
-    -> GFA-BASIC3 version : 3
-       Lines               : 27
-       File size           : 848 bytes
+    -> Format             : GFA Basic 3.5+
+       Saved with         : GFA-Basic Editor v3.70 68K
+       Lines              : 61
+       File size          : 1,394 bytes
 ```
+
+## Version detection
+
+The file format only carries a coarse revision byte, not the actual GFA-BASIC product version:
+- **format 3** → "GFA Basic 3.0" (the 3.00–3.4-era file layout)
+- **format 4** → "GFA Basic 3.5+" (unchanged from 3.5 through at least 3.78 — the layout never needed to change again, so this byte alone can't tell 3.5 from 3.78)
+
+When available, a more precise stamp is shown instead: some files carry an optional `"GB32"`-tagged record (found in the previously-unexplained trailing bytes of the format) written by **GBE**, a third-party GFA-BASIC editor (gfabasic.net) — e.g. `GFA-Basic Editor v3.70 68K`, recording the exact tool/version that last saved that specific file. It's a bonus when present, not something to rely on: files saved by the classic ROM-based editor never have it.
 
 ## Supported Files
 
-- GFA-BASIC3 tokenized `.GFA` source, versions 3 and 4 (the Atari ST editor's native save format — Compiler output `.PRG` files are a different, unrelated format and are not handled here).
+- GFA-BASIC tokenized `.gfa` source, file-format versions 3 and 4 (the Atari ST editor's native save format — Compiler output `.PRG` files are a different, unrelated format and are not handled here).
 
-**Not supported:** GFA-BASIC 1.x/2.x files, GFA-BASIC 4 (Amiga/DOS/Windows) files, `PSAVE`-protected files (a handful of `PSAVE` files in the wild use a different identifier-pool layout that isn't decoded correctly yet).
+**Not supported:** GFA-BASIC 1.x/2.x files (different magic bytes and header layout entirely — detected and reported clearly rather than misread), GFA-BASIC 4/Amiga/DOS/Windows dialect files, `PSAVE`-protected files (a handful of `PSAVE` files in the wild use a different identifier-pool layout that isn't decoded correctly yet).
 
 ## How It Works
 
@@ -53,4 +67,5 @@ The format-parsing approach (header layout, identifier-pool structure, token dis
 
 - `INLINE` statements' payload is raw 68000 machine code, not GFA-BASIC tokens — it's reported as a byte count rather than decoded.
 - Blank editor lines are stored internally as an empty `'` (REM) comment rather than a distinct "blank line" marker; the output reflects that (a lone `'`), matching what the real file contains.
-- Tested against all four ground-truth `.GFA`/hand-transcribed-source pairs in the companion GFA Decompiler project (line-for-line match), and against a random sample of a ~1900-file PD archive (~95% parse cleanly; remaining files are either a different/unsupported format sharing the `.gfa` extension, or the `PSAVE` variant noted above).
+- Verified line-for-line against real ground truth: all four hand-transcribed `.GFA`/source pairs in the companion GFA Decompiler project, and — a stronger check — the actual GFA-Basic Editor v3.78 toolchain's own bundled `.gfa` sample files, several of which decode to genuinely coherent, well-formed source (`PROCEDURE`/`RETURN`, `IF`/`ENDIF`, real library calls) with no unrecognized-token placeholders.
+- Also ran against a random sample of a ~1900-file PD archive: about 95% parse without crashing. That figure measures robustness (nothing raised an exception), not verified correctness — there's no independent ground truth for that broader sample, so some of those 95% could still have subtle mis-decodes on statement types the verified samples never exercised.

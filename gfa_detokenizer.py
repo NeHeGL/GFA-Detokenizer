@@ -59,6 +59,17 @@ GFANCT = "0123456789ABCDEF"
 
 GFARECL = {3: (10, 38), 4: (10, 38)}  # (magic length, sep count) per version
 
+# The on-disk "version" byte is a coarse *file-format* revision, not the
+# GFA-BASIC product release number -- per gfalist's sky.h: 3 = "Atari V3.0",
+# 4 = "Atari V3.5". Confirmed empirically too: our older 3.00-era samples are
+# all tagged 3, while GFA-Basic Editor v3.78's samples are all tagged 4 --
+# format 4 covers 3.5 through at least 3.78, not a "GFA-BASIC 4.x" product.
+VERSION_LABELS = {3: "GFA Basic 3.0", 4: "GFA Basic 3.5+"}
+
+
+def version_label(vers: int) -> str:
+    return VERSION_LABELS.get(vers, f"GFA Basic (format version {vers})")
+
 
 class GfaFormatError(Exception):
     pass
@@ -70,16 +81,46 @@ class GfaFormatError(Exception):
 
 def parse_header(data: bytes) -> tuple[int, list[int], int]:
     """Returns (version, sep[38], pool_base)."""
-    if len(data) < 14 or data[2:12] != b"GFA-BASIC3":
-        raise GfaFormatError("Not a GFA-BASIC3 file (magic not found)")
+    if len(data) < 12:
+        raise GfaFormatError("File too small to be a GFA-BASIC source file")
+    if data[2:10] == b"GfABASIC":
+        raise GfaFormatError(
+            "This is a GFA-BASIC 1.x/2.x file -- an older, differently-"
+            "structured format that this tool doesn't support yet"
+        )
+    if data[2:12] != b"GFA-BASIC3":
+        raise GfaFormatError("Not a GFA-BASIC tokenized source file (magic not found)")
     vers = data[1]
     if vers not in GFARECL:
-        raise GfaFormatError(f"Unsupported GFA-BASIC3 version {vers}")
+        raise GfaFormatError(f"Unsupported GFA-BASIC3 file-format version {vers}")
     mag_len, sep_count = GFARECL[vers]
     off = 2 + mag_len
     sep = [struct.unpack(">i", data[off + 4 * i : off + 4 * i + 4])[0] for i in range(sep_count)]
     pool_base = off + 4 * sep_count
     return vers, sep, pool_base
+
+
+def find_editor_stamp(data: bytes) -> str | None:
+    """Look for an optional "GB32"-tagged [1-byte length][text] record in the
+    trailing variable-value storage area. Written by GBE (a third-party
+    GFA-BASIC editor, gfabasic.net) when it saves a file -- e.g. "GFA-Basic
+    Editor v3.70 68K" -- recording the exact tool/version that last saved
+    the file. Not present in files saved by the classic ROM-based editor,
+    and not present in every GBE-saved file either (older GBE versions
+    apparently didn't always write it) -- so this is a bonus when available,
+    not something to rely on.
+    """
+    idx = data.find(b"GB32")
+    if idx == -1 or idx + 5 > len(data):
+        return None
+    length = data[idx + 4]
+    start = idx + 5
+    if length == 0 or start + length > len(data):
+        return None
+    chunk = data[start : start + length]
+    if any(b < 0x20 or b > 0x7E for b in chunk):
+        return None
+    return chunk.decode("latin1")
 
 
 def _to_lower_ascii(b: int) -> int:
@@ -433,18 +474,30 @@ def render_line(raw: bytes, ident: list[list[str]], depth: int) -> tuple[str, in
     return "".join(out), depth
 
 
+def _count_output_lines(lines_raw: list[bytes]) -> int:
+    """Count lines the same way detokenize() does: stop before the internal
+    end-of-program marker line (lcp == 180), which is never written out.
+    """
+    count = 0
+    for raw in lines_raw:
+        if len(raw) >= 2 and struct.unpack(">H", raw[:2])[0] == 180:
+            break
+        count += 1
+    return count
+
+
 def identify_gfa(data: bytes) -> dict:
     vers, sep, pool_base = parse_header(data)
     lines_raw = split_listing_lines(data, sep, pool_base)
     return {
         "version": vers,
-        "line_count": len(lines_raw),
+        "line_count": _count_output_lines(lines_raw),
         "size": len(data),
+        "editor_stamp": find_editor_stamp(data),
     }
 
 
-def detokenize(path: str | Path) -> list[str]:
-    data = Path(path).read_bytes()
+def _detokenize_data(data: bytes) -> list[str]:
     vers, sep, pool_base = parse_header(data)
     ident = parse_identifier_pool(data, sep, pool_base)
     lines_raw = split_listing_lines(data, sep, pool_base)
@@ -462,10 +515,14 @@ def detokenize(path: str | Path) -> list[str]:
     return out_lines
 
 
+def detokenize(path: str | Path) -> list[str]:
+    return _detokenize_data(Path(path).read_bytes())
+
+
 def detokenize_file(src: Path, dest: Path) -> tuple[int, dict]:
     data = src.read_bytes()
     info = identify_gfa(data)
-    lines = detokenize(src)
+    lines = _detokenize_data(data)
     text = "\n".join(lines) + "\n"
     dest.write_text(text, newline="\n")
     return len(lines), info
@@ -477,7 +534,7 @@ def detokenize_file(src: Path, dest: Path) -> tuple[int, dict]:
 
 def run_cli(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Detokenize GFA-BASIC3 .GFA source files into readable .LST listings"
+        description="Convert GFA Basic tokenized .gfa files into readable .lst source"
     )
     parser.add_argument("input", type=Path, nargs="?", help="Tokenized .gfa file")
     parser.add_argument("-o", "--output", type=Path,
@@ -494,16 +551,20 @@ def run_cli(argv: list[str] | None = None) -> int:
 
     if args.identify:
         info = identify_gfa(data)
-        print(f"GFA-BASIC3 version : {info['version']}")
-        print(f"Lines               : {info['line_count']}")
-        print(f"File size           : {info['size']:,} bytes")
+        print(f"Format             : {version_label(info['version'])}")
+        if info["editor_stamp"]:
+            print(f"Saved with         : {info['editor_stamp']}")
+        print(f"Lines              : {info['line_count']}")
+        print(f"File size          : {info['size']:,} bytes")
         return 0
 
     output = args.output or args.input.with_suffix(".lst")
     line_count, info = detokenize_file(args.input, output)
-    print(f"GFA-BASIC3 version : {info['version']}")
-    print(f"Source             : {args.input} ({info['size']:,} bytes)")
-    print(f"Listing            : {output} ({line_count} lines)")
+    print(f"Format  : {version_label(info['version'])}")
+    if info["editor_stamp"]:
+        print(f"Saved with : {info['editor_stamp']}")
+    print(f"Source  : {args.input} ({info['size']:,} bytes)")
+    print(f"Listing : {output} ({line_count} lines)")
     return 0
 
 
@@ -511,29 +572,52 @@ def run_cli(argv: list[str] | None = None) -> int:
 # GUI
 # ---------------------------------------------------------------------------
 
+GFA_THEME = {
+    "BACKGROUND": "#20262E",       # dark charcoal-navy window background
+    "TEXT": "#E8EAED",             # near-white body text
+    "INPUT": "#FFFFFF",            # white input fields
+    "TEXT_INPUT": "#1C2430",       # dark text inside input fields
+    "SCROLL": "#20262E",
+    "BUTTON": ("#FFFFFF", "#3B5170"),  # white text on muted steel-blue
+    "PROGRESS": ("#000000", "#000000"),
+    "BORDER": 1,
+    "SLIDER_DEPTH": 0,
+    "PROGRESS_DEPTH": 0,
+}
+ACCENT_COLOR = "#6FB1E8"   # subtitle / accent blue
+MUTED_COLOR = "#8A93A0"    # de-emphasized secondary text (credit line)
+INFO_TEXT = "#3D9E99"      # classic Atari ST GEM-desktop teal, for the stats line
+
+
 def run_gui() -> None:
     if not HAS_GUI:
         raise SystemExit("PySimpleGUI not installed; use CLI mode.")
 
+    sg.theme_add_new("GFADark", GFA_THEME)
+    sg.theme("GFADark")
+
     layout = [
         [sg.Text("GFA Detokenizer", font=("Helvetica", 16, "bold"))],
-        [sg.Text("Convert GFA-BASIC3 tokenized .GFA files into readable .LST source",
-                 font=("Helvetica", 10), text_color="lightblue")],
+        [sg.Text("Convert GFA Basic tokenized .gfa files into readable .lst source",
+                 font=("Helvetica", 10), text_color=ACCENT_COLOR)],
         [sg.Text("")],  # Spacing
         [
             sg.Text("Source:", size=(8, 1)),
-            sg.Input(key="-SRC-", enable_events=True, size=(45, 1)),
+            sg.Input(key="-SRC-", enable_events=True, size=(45, 1),
+                     disabled=True, use_readonly_for_disable=False),
             sg.FileBrowse(file_types=(("GFA-BASIC3 source", "*.gfa;*.GFA"),)),
         ],
-        [sg.Text("GFA:"), sg.Text("-", key="-INFO-", size=(50, 1))],
+        [sg.Text("", size=(8, 1)), sg.Text("-", key="-INFO-", size=(58, 1),
+                                            font=("Helvetica", 9), text_color=INFO_TEXT)],
         [
             sg.Text("Output:", size=(8, 1)),
-            sg.Input(key="-DEST-", size=(45, 1), readonly=True),
+            sg.Input(key="-DEST-", size=(45, 1)),
             sg.Button("Convert", key="-CONVERT-", disabled=True),
         ],
-        [sg.Text("", key="-STATUS-", size=(60, 1))],
+        [sg.Text("", size=(8, 1)), sg.Text("-", key="-STATUS-", size=(58, 1),
+                                            font=("Helvetica", 9), text_color=INFO_TEXT)],
         [sg.Text("")],  # Spacing
-        [sg.Button("Exit"), sg.Push(), sg.Text("by Jeff Molofee (NeHe)", font=("Helvetica", 8), text_color="lightgray")],
+        [sg.Button("Exit"), sg.Push(), sg.Text("by Jeff Molofee (NeHe)", font=("Helvetica", 8), text_color=MUTED_COLOR)],
     ]
     icon_path = _resource_path("icon.ico")
     window = sg.Window(
@@ -549,28 +633,39 @@ def run_gui() -> None:
             break
 
         if event == "-SRC-" and values["-SRC-"]:
+            # -SRC- is Browse-only (readonly), so this is always a real,
+            # dialog-selected file -- no "still typing" state to handle.
             src_full_path = Path(values["-SRC-"])
             try:
                 info = identify_gfa(src_full_path.read_bytes())
                 dest_full_path = src_full_path.with_suffix(".lst")
                 window["-SRC-"].update(src_full_path.name)
+                fmt = info["editor_stamp"] or version_label(info["version"])
                 window["-INFO-"].update(
-                    f"GFA-BASIC3 v{info['version']}  |  {info['line_count']} lines  |  "
+                    f"{fmt}  |  {info['line_count']} lines  |  "
                     f"{info['size']:,} bytes"
                 )
                 window["-DEST-"].update(dest_full_path.name)
                 window["-CONVERT-"].update(disabled=False)
                 window["-STATUS-"].update("")
             except Exception as exc:
-                window["-INFO-"].update(f"Not GFA-BASIC3: {exc}")
+                window["-INFO-"].update(f"Not a valid GFA-BASIC file: {exc}")
                 window["-DEST-"].update("")
                 window["-CONVERT-"].update(disabled=True)
 
-        if event == "-CONVERT-" and src_full_path and dest_full_path:
+        if event == "-CONVERT-" and src_full_path:
+            dest_name = values["-DEST-"].strip()
+            if not dest_name:
+                sg.popup_error("Output filename can't be empty.")
+                continue
+            # User may have edited just the filename -- keep it alongside
+            # the source file, same as the default behavior.
+            dest_full_path = src_full_path.with_name(dest_name)
             try:
                 line_count, info = detokenize_file(src_full_path, dest_full_path)
+                window["-DEST-"].update(dest_full_path.name)
                 window["-STATUS-"].update(
-                    f"Done — {line_count} lines written to {dest_full_path.name}"
+                    f"DONE - {line_count} lines written to {dest_full_path.name}"
                 )
             except Exception as exc:
                 sg.popup_error(str(exc))
@@ -580,7 +675,29 @@ def run_gui() -> None:
 
 # ---------------------------------------------------------------------------
 
+def _attach_console_if_cli() -> None:
+    """On Windows, the compiled .exe is built windowed (no console of its
+    own) so double-clicking it for GUI mode never flashes an extra window
+    -- and, unlike a console-subsystem build, closing a console can't take
+    the GUI down with it. But that means stdout/stderr start out unusable
+    for CLI mode. When launched with args from an existing terminal, attach
+    to *that* console instead of owning one, so output is actually visible.
+    """
+    if sys.platform != "win32" or len(sys.argv) <= 1:
+        return
+    try:
+        import ctypes
+
+        ATTACH_PARENT_PROCESS = -1
+        if ctypes.windll.kernel32.AttachConsole(ATTACH_PARENT_PROCESS):
+            sys.stdout = open("CONOUT$", "w")
+            sys.stderr = open("CONOUT$", "w")
+    except Exception:
+        pass
+
+
 def main() -> int:
+    _attach_console_if_cli()
     if len(sys.argv) > 1:
         return run_cli()
     if HAS_GUI:
