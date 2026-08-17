@@ -535,7 +535,11 @@ def run_gui() -> None:
         [sg.Text("")],  # Spacing
         [sg.Button("Exit"), sg.Push(), sg.Text("by Jeff Molofee (NeHe)", font=("Helvetica", 8), text_color="lightgray")],
     ]
-    window = sg.Window("GFA Detokenizer", layout, finalize=True)
+    icon_path = _resource_path("icon.ico")
+    window = sg.Window(
+        "GFA Detokenizer", layout, finalize=True,
+        icon=str(icon_path) if icon_path.exists() else None,
+    )
     src_full_path = None
     dest_full_path = None
 
