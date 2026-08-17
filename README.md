@@ -50,9 +50,9 @@ When available, a more precise stamp is shown instead: some files carry an optio
 
 ## Supported Files
 
-- GFA-BASIC tokenized `.gfa` source, file-format versions 3 and 4 (the Atari ST editor's native save format — Compiler output `.PRG` files are a different, unrelated format and are not handled here).
+- GFA-BASIC 3.0 through 3.78+ tokenized `.gfa` source (the Atari ST editor's native save format — Compiler output `.PRG` files are a different, unrelated format and are not handled here). See [Version detection](#version-detection) below for why "3.0 through 3.78+" instead of a single number.
 
-**Not supported:** GFA-BASIC 1.x/2.x files (different magic bytes and header layout entirely — detected and reported clearly rather than misread), GFA-BASIC 4/Amiga/DOS/Windows dialect files, `PSAVE`-protected files (a handful of `PSAVE` files in the wild use a different identifier-pool layout that isn't decoded correctly yet).
+**Not supported:** GFA-BASIC 1.x/2.x files (different magic bytes and header layout entirely — detected and reported clearly rather than misread), the separate Amiga/DOS/Windows dialects of GFA-BASIC, `PSAVE`-protected files (a handful of `PSAVE` files in the wild use a different identifier-pool layout that isn't decoded correctly yet).
 
 ## How It Works
 
