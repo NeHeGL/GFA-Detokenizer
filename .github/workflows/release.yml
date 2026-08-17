@@ -59,3 +59,4 @@ jobs:
             - **GUI:** Double-click `GFA Detokenizer.exe`, browse to your .gfa file, click Convert
             - **CLI:** `"GFA Detokenizer.exe" source.gfa [-o out.lst] [--identify]`
           files: ${{ env.ZIP_NAME }}
+
