@@ -1,0 +1,593 @@
+#!/usr/bin/env python3
+"""Detokenize GFA-BASIC3 .GFA source files into readable .LST listings.
+
+Port of the relevant format-parsing logic from gfalist (Peter Backes,
+GPL-2.0, github.com/mmuman/gfalist) -- sky.c's header/identifier-pool/
+line-token structure and gf4tp_tp()'s per-line token-to-text conversion --
+driven by the keyword/operator tables extracted from its tables.c
+(see gfa_token_tables.json).
+
+File layout (version 3 and 4, which share layout -- gfarecl[3] ==
+gfarecl[4] == {10, 38} bytes/count):
+
+  offset 0-1:    general info: [type byte (0x00=SAVE/0xFF=PSAVE)][version]
+  offset 2-11:   10-byte magic "GFA-BASIC3"
+  offset 12+:    38 x 4-byte big-endian "sep" pointers (sep[0] is always 0)
+                 sep[0..16]  -> bounds of the identifier pool (16 name groups)
+                 sep[16..19] -> bounds of the program listing (tokenized lines)
+                 sep[19..35] -> per-group identifier counts (as byte deltas /4)
+                 sep[35..37] -> trailing variable-value storage area
+  pool_base = 12 + 38*4 = 164  (all sep values are byte offsets from here)
+
+Identifier pool: 16 groups (by sigil: ! $ % # & | !() $() %() #() &() |()
+label PROCEDURE FUNCTION FUNCTION$), each a sequence of Pascal strings
+([1-byte length][chars]), group population given by sep[19+i..20+i].
+Each group's total consumed bytes are padded to an even length.
+
+Program listing: sequence of lines, each [2-byte big-endian size (includes
+the 2 size bytes themselves)][size-2 bytes of token content].
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import struct
+import sys
+from pathlib import Path
+
+try:
+    import PySimpleGUI as sg
+    HAS_GUI = True
+except ImportError:
+    HAS_GUI = False
+
+
+def _resource_path(name: str) -> Path:
+    """Find a data file next to the script, or inside a PyInstaller bundle."""
+    base = Path(getattr(sys, "_MEIPASS", Path(__file__).parent))
+    return base / name
+
+
+_tables = json.loads(_resource_path("gfa_token_tables.json").read_text())
+GFALCT: list[str] = _tables["gfalct"]  # indexed by lct = lcp // 4
+GFAPFT: list[str] = _tables["gfapft"]  # indexed by primary function token
+GFASFT: list[str] = _tables["gfasft"]  # indexed by secondary function token
+
+# Variable-suffix text, by type index (from sky.c gfavst)
+GFAVST = ["#", "$", "%", "!", "#(", "$(", "%(", "!(", "&", "|", "", "", "&(", "|(", "", "$"]
+GFANCT = "0123456789ABCDEF"
+
+GFARECL = {3: (10, 38), 4: (10, 38)}  # (magic length, sep count) per version
+
+
+class GfaFormatError(Exception):
+    pass
+
+
+# ---------------------------------------------------------------------------
+# Format parsing
+# ---------------------------------------------------------------------------
+
+def parse_header(data: bytes) -> tuple[int, list[int], int]:
+    """Returns (version, sep[38], pool_base)."""
+    if len(data) < 14 or data[2:12] != b"GFA-BASIC3":
+        raise GfaFormatError("Not a GFA-BASIC3 file (magic not found)")
+    vers = data[1]
+    if vers not in GFARECL:
+        raise GfaFormatError(f"Unsupported GFA-BASIC3 version {vers}")
+    mag_len, sep_count = GFARECL[vers]
+    off = 2 + mag_len
+    sep = [struct.unpack(">i", data[off + 4 * i : off + 4 * i + 4])[0] for i in range(sep_count)]
+    pool_base = off + 4 * sep_count
+    return vers, sep, pool_base
+
+
+def _to_lower_ascii(b: int) -> int:
+    if 0x41 <= b <= 0x5A:
+        return b + 0x20
+    return b
+
+
+def parse_identifier_pool(data: bytes, sep: list[int], pool_base: int) -> list[list[str]]:
+    """Returns ident[16], each a list of variable/array/label/proc names (lowercased)."""
+    pool_end = pool_base + sep[16]
+    pos = pool_base + sep[0]
+    ident: list[list[str]] = []
+    for i in range(16):
+        count = (sep[20 + i] - sep[19 + i]) // 4
+        names = []
+        group_start = pos
+        for _ in range(count):
+            if pos >= len(data):
+                raise GfaFormatError("Identifier pool truncated")
+            ln = data[pos]
+            pos += 1
+            raw = data[pos : pos + ln]
+            pos += ln
+            names.append(bytes(_to_lower_ascii(b) for b in raw).decode("latin1"))
+        consumed = pos - group_start
+        if consumed & 1:
+            pos += 1  # even-byte padding per group
+        ident.append(names)
+    if pos > pool_end:
+        raise GfaFormatError("Identifier pool overran its declared bounds")
+    return ident
+
+
+def split_listing_lines(data: bytes, sep: list[int], pool_base: int) -> list[bytes]:
+    """Returns raw token bytes for each program line."""
+    listing_start = pool_base + sep[16]
+    remaining = sep[19] - sep[16]
+    pos = listing_start
+    lines = []
+    while remaining > 0:
+        if pos + 2 > len(data):
+            raise GfaFormatError("Listing truncated (line size field past EOF)")
+        size = struct.unpack(">H", data[pos : pos + 2])[0]
+        if size < 2:
+            raise GfaFormatError(f"Invalid line size {size} at offset {pos}")
+        content = data[pos + 2 : pos + size]
+        lines.append(content)
+        pos += size
+        remaining -= size
+    return lines
+
+
+def resolve_var(ident: list[list[str]], type_: int, var: int) -> str:
+    try:
+        name = ident[type_][var]
+    except IndexError:
+        name = f"v{type_:x}_{var:x}"
+    return name + GFAVST[type_]
+
+
+def pop16(buf: bytes, pos: int) -> tuple[int, int]:
+    return struct.unpack(">H", buf[pos : pos + 2])[0], pos + 2
+
+
+def pop32(buf: bytes, pos: int) -> tuple[int, int]:
+    return struct.unpack(">i", buf[pos : pos + 4])[0], pos + 4
+
+
+def format_number(num: int, base: int) -> str:
+    if num == 0:
+        return GFANCT[0]
+    sign = ""
+    if num < 0:
+        sign = "-"
+        num = -num
+    digits = []
+    while num != 0:
+        digits.append(GFANCT[num % base])
+        num //= base
+    return sign + "".join(reversed(digits))
+
+
+def gfa_float_to_double(raw8: bytes) -> float:
+    """Port of dgfabintoieee: GFA3's packed-BE 8-byte float -> IEEE double."""
+    src = raw8
+    dst = bytearray(8)
+    dst[7] = ((src[5] & 0x07) << 5) | (src[6] >> 3)
+    dst[6] = ((src[4] & 0x07) << 5) | (src[5] >> 3)
+    dst[5] = ((src[3] & 0x07) << 5) | (src[4] >> 3)
+    dst[4] = ((src[2] & 0x07) << 5) | (src[3] >> 3)
+    dst[3] = ((src[1] & 0x07) << 5) | (src[2] >> 3)
+    dst[2] = ((src[0] & 0x07) << 5) | (src[1] >> 3)
+    dst[1] = (src[0] & 0x78) >> 3
+    dst[0] = (src[6] & 0x07) << 4 | (src[7] >> 4)
+    dst[1] |= (src[7] << 4) & 0xFF
+    (val,) = struct.unpack(">d", bytes(dst))
+    return val
+
+
+def format_double(v: float) -> str:
+    if v == int(v) and abs(v) < 1e15:
+        return str(int(v))
+    return repr(v)
+
+
+# lcp values that increase indent depth *after* this line (opening constructs)
+INDENT_AFTER = {
+    0, 8, 16, 24, 32, 40, 48,
+    76, 80, 84, 88, 92, 96, 100, 104, 108, 112, 116, 120,
+    176, 196, 200, 216,
+}
+# lcp values that decrease indent depth *before* this line, permanently
+DEDENT_BEFORE = {
+    4, 12, 20, 28, 36, 44, 52,
+    124, 128, 132, 136, 140, 144, 148, 152, 156, 160, 164, 168, 204, 208,
+}
+# lcp values that dedent for this line only (depth unchanged afterward)
+DEDENT_THIS_LINE_ONLY = {56, 60, 64, 224, 252}
+
+END_OF_PROGRAM = "\x00END_OF_PROGRAM\x00"
+
+
+def render_line(raw: bytes, ident: list[list[str]], depth: int) -> tuple[str, int]:
+    """Port of gf4tp_tp(). Returns (text, new_depth)."""
+    pos = 0
+    out: list[str] = []
+
+    lcp, pos = pop16(raw, pos)
+    lct = lcp // 4
+
+    if lcp == 180:
+        return END_OF_PROGRAM, depth
+
+    if lcp in DEDENT_BEFORE:
+        depth -= 1
+        if depth > 0:
+            out.append("  " * depth)
+    elif lcp in DEDENT_THIS_LINE_ONLY:
+        if depth > 0:
+            out.append("  " * (depth - 1))
+    elif lcp == 1796:
+        if depth > 0:
+            out.append("  " * depth)
+        depth += 1
+    else:
+        if depth > 0:
+            out.append("  " * depth)
+        if lcp in INDENT_AFTER:
+            depth += 1
+
+    out.append(GFALCT[lct] if lct < len(GFALCT) else f"<lct{lct}>")
+
+    # --- TYPE switch (statement-specific header decoding) ---
+    if lcp in (456, 460, 464, 468, 1644, 1016):  # REM, ', ==>, DATA, $, .
+        if lcp in (456, 460, 464, 468) and pos < len(raw) and raw[pos] != 0x0D:
+            out.append(" ")
+        end = raw.find(b"\x0D", pos)
+        if end == -1:
+            end = len(raw)
+        out.append(raw[pos:end].decode("latin1"))
+        pos = end + 1
+        pos += pos & 0x01
+    elif lcp == 180:
+        return END_OF_PROGRAM, depth
+    elif lcp in (192, 236, 420, 1020, 1072, 1108, 1128, 1136, 1140, 1144,
+                 1236, 1276, 1300, 1364, 1416, 1420, 1592):
+        if pos < len(raw) and raw[pos] != 0x46:
+            out.append(" ")
+    elif lcp in (124, 128, 132):
+        pos += 4
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 0, v))
+    elif lcp in (136, 140, 144):
+        pos += 4
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 2, v))
+    elif lcp in (148, 152, 156):
+        pos += 4
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 8, v))
+    elif lcp in (160, 164, 168):
+        pos += 4
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 9, v))
+    elif lcp in (304, 76, 80, 84, 256):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 0, v)); out.append("=")
+    elif lcp in (308, 260):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 1, v)); out.append("=")
+    elif lcp in (312, 88, 92, 96, 264):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 2, v)); out.append("=")
+    elif lcp in (316, 268):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 3, v)); out.append("=")
+    elif lcp in (320, 100, 104, 108, 272):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 8, v)); out.append("=")
+    elif lcp in (324, 112, 116, 120, 276):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 9, v)); out.append("=")
+    elif lcp in (328, 280, 656, 688, 720, 752, 784, 816):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 4, v))
+    elif lcp in (332, 284):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 5, v))
+    elif lcp in (336, 288, 660, 692, 724, 756, 788, 820):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 6, v))
+    elif lcp in (340, 292):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 7, v))
+    elif lcp in (344, 296, 664, 696, 728, 760, 792, 824):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 12, v))
+    elif lcp in (348, 300, 668, 700, 732, 764, 796, 828):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 13, v))
+    elif lcp in (24, 216):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 11, v))
+        if pos < len(raw) and raw[pos] != 0x46:
+            out.append("(")
+    elif lcp in (240, 244, 248):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 11, v))
+    elif lcp in (588, 1212, 1260):
+        if pos < len(raw) and raw[pos] != 0x46:
+            out.append(" ")
+    elif lcp in (640, 672):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 0, v))
+    elif lcp in (644, 676):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 2, v))
+    elif lcp in (648, 680):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 8, v))
+    elif lcp in (652, 684):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 9, v))
+    elif lcp in (704, 736, 768, 800):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 0, v)); out.append(",")
+    elif lcp in (708, 740, 772, 804):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 2, v)); out.append(",")
+    elif lcp in (712, 744, 776, 808):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 8, v)); out.append(",")
+    elif lcp in (716, 748, 780, 812):
+        v, pos = pop16(raw, pos)
+        out.append(resolve_var(ident, 9, v)); out.append(",")
+    elif lcp in (4, 12, 16, 20, 32, 48, 56, 60, 64, 172, 176, 196, 200, 204, 208, 220, 224):
+        pos += 4
+
+    # --- token stream loop ---
+    while pos < len(raw):
+        pft = raw[pos]
+        pos += 1
+        if pft == 70:  # comment marker / end-of-line sentinel / INLINE marker
+            pos += pos & 0x01
+            if pos >= len(raw):
+                break
+            if lcp != 1668:  # trailing "!"-comment attached to this statement
+                n = raw[pos]
+                pos += 1
+                out.append(" " * n)
+                out.append("!")
+                end = raw.find(b"\x0D", pos)
+                if end == -1:
+                    end = len(raw)
+                out.append(raw[pos:end].decode("latin1"))
+                pos = end + 1
+                pos += pos & 0x01
+            else:  # real INLINE data statement
+                out.append(f" ## INLINE: {len(raw) - pos} bytes (raw machine code, not decoded) ## ")
+                pos = len(raw)
+            break
+        elif pft in (198, 199):
+            if pft == 199:
+                pos += 1
+            out.append('"')
+            end = pos + 4
+            while pos < end and raw[pos] == 0x00:
+                pos += 1
+            out.append(raw[pos:end].decode("latin1"))
+            out.append('"')
+            pos = end
+        elif pft in (200, 201):
+            if pft == 201:
+                pos += 1
+            num, pos = pop32(raw, pos)
+            out.append(format_number(num, 10))
+        elif pft in (202, 203):
+            if pft == 203:
+                pos += 1
+            num, pos = pop32(raw, pos)
+            out.append("&H" + format_number(num, 16))
+        elif pft in (204, 205):
+            if pft == 205:
+                pos += 1
+            num, pos = pop32(raw, pos)
+            out.append("&O" + format_number(num, 8))
+        elif pft in (206, 207):
+            if pft == 207:
+                pos += 1
+            num, pos = pop32(raw, pos)
+            out.append("&X" + format_number(num, 2))
+        elif pft == 208:
+            sft = raw[pos]
+            pos += 1
+            out.append(GFASFT[sft] if sft < len(GFASFT) else f"<sft{sft}>")
+        elif pft in (215, 216, 217, 218, 219, 220, 221, 223):
+            if pft in (215, 217, 219, 221):
+                pos += 1
+            raw8 = raw[pos : pos + 8]
+            pos += 8
+            val = gfa_float_to_double(raw8) if len(raw8) == 8 else 0.0
+            if pft in (216, 215):
+                out.append("&O" + format_number(int(val), 8))
+            elif pft in (218, 217):
+                out.append("&X" + format_number(int(val), 2))
+            elif pft in (220, 219):
+                out.append("&H" + format_number(int(val), 16))
+            else:
+                out.append(format_double(val))
+        elif pft == 222:
+            out.append('"')
+            n = raw[pos]
+            pos += 1
+            s = raw[pos : pos + n]
+            pos += n
+            out.append(s.decode("latin1").replace('"', '""'))
+            out.append('"')
+        elif 224 <= pft <= 239:
+            i = pft - 224
+            v = raw[pos]
+            pos += 1
+            out.append(resolve_var(ident, i, v))
+        elif 240 <= pft <= 255:
+            i = pft - 240
+            v, pos = pop16(raw, pos)
+            out.append(resolve_var(ident, i, v))
+        else:
+            out.append(GFAPFT[pft] if pft < len(GFAPFT) else f"<pft{pft}>")
+
+    return "".join(out), depth
+
+
+def identify_gfa(data: bytes) -> dict:
+    vers, sep, pool_base = parse_header(data)
+    lines_raw = split_listing_lines(data, sep, pool_base)
+    return {
+        "version": vers,
+        "line_count": len(lines_raw),
+        "size": len(data),
+    }
+
+
+def detokenize(path: str | Path) -> list[str]:
+    data = Path(path).read_bytes()
+    vers, sep, pool_base = parse_header(data)
+    ident = parse_identifier_pool(data, sep, pool_base)
+    lines_raw = split_listing_lines(data, sep, pool_base)
+
+    depth = 0
+    out_lines = []
+    for raw in lines_raw:
+        if len(raw) < 2:
+            out_lines.append("")
+            continue
+        text, depth = render_line(raw, ident, depth)
+        if text == END_OF_PROGRAM:
+            break
+        out_lines.append(text)
+    return out_lines
+
+
+def detokenize_file(src: Path, dest: Path) -> tuple[int, dict]:
+    data = src.read_bytes()
+    info = identify_gfa(data)
+    lines = detokenize(src)
+    text = "\n".join(lines) + "\n"
+    dest.write_text(text, newline="\n")
+    return len(lines), info
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+def run_cli(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Detokenize GFA-BASIC3 .GFA source files into readable .LST listings"
+    )
+    parser.add_argument("input", type=Path, nargs="?", help="Tokenized .gfa file")
+    parser.add_argument("-o", "--output", type=Path,
+                        help="Output file (default: <name>.lst)")
+    parser.add_argument("--identify", action="store_true",
+                        help="Show file info and exit")
+    args = parser.parse_args(argv)
+
+    if not args.input:
+        parser.print_help()
+        return 1
+
+    data = args.input.read_bytes()
+
+    if args.identify:
+        info = identify_gfa(data)
+        print(f"GFA-BASIC3 version : {info['version']}")
+        print(f"Lines               : {info['line_count']}")
+        print(f"File size           : {info['size']:,} bytes")
+        return 0
+
+    output = args.output or args.input.with_suffix(".lst")
+    line_count, info = detokenize_file(args.input, output)
+    print(f"GFA-BASIC3 version : {info['version']}")
+    print(f"Source             : {args.input} ({info['size']:,} bytes)")
+    print(f"Listing            : {output} ({line_count} lines)")
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# GUI
+# ---------------------------------------------------------------------------
+
+def run_gui() -> None:
+    if not HAS_GUI:
+        raise SystemExit("PySimpleGUI not installed; use CLI mode.")
+
+    layout = [
+        [sg.Text("GFA Detokenizer", font=("Helvetica", 16, "bold"))],
+        [sg.Text("Convert GFA-BASIC3 tokenized .GFA files into readable .LST source",
+                 font=("Helvetica", 10), text_color="lightblue")],
+        [sg.Text("")],  # Spacing
+        [
+            sg.Text("Source:", size=(8, 1)),
+            sg.Input(key="-SRC-", enable_events=True, size=(45, 1)),
+            sg.FileBrowse(file_types=(("GFA-BASIC3 source", "*.gfa;*.GFA"),)),
+        ],
+        [sg.Text("GFA:"), sg.Text("-", key="-INFO-", size=(50, 1))],
+        [
+            sg.Text("Output:", size=(8, 1)),
+            sg.Input(key="-DEST-", size=(45, 1), readonly=True),
+            sg.Button("Convert", key="-CONVERT-", disabled=True),
+        ],
+        [sg.Text("", key="-STATUS-", size=(60, 1))],
+        [sg.Text("")],  # Spacing
+        [sg.Button("Exit"), sg.Push(), sg.Text("by Jeff Molofee (NeHe)", font=("Helvetica", 8), text_color="lightgray")],
+    ]
+    window = sg.Window("GFA Detokenizer", layout, finalize=True)
+    src_full_path = None
+    dest_full_path = None
+
+    while True:
+        event, values = window.read()
+        if event in (sg.WIN_CLOSED, "Exit"):
+            break
+
+        if event == "-SRC-" and values["-SRC-"]:
+            src_full_path = Path(values["-SRC-"])
+            try:
+                info = identify_gfa(src_full_path.read_bytes())
+                dest_full_path = src_full_path.with_suffix(".lst")
+                window["-SRC-"].update(src_full_path.name)
+                window["-INFO-"].update(
+                    f"GFA-BASIC3 v{info['version']}  |  {info['line_count']} lines  |  "
+                    f"{info['size']:,} bytes"
+                )
+                window["-DEST-"].update(dest_full_path.name)
+                window["-CONVERT-"].update(disabled=False)
+                window["-STATUS-"].update("")
+            except Exception as exc:
+                window["-INFO-"].update(f"Not GFA-BASIC3: {exc}")
+                window["-DEST-"].update("")
+                window["-CONVERT-"].update(disabled=True)
+
+        if event == "-CONVERT-" and src_full_path and dest_full_path:
+            try:
+                line_count, info = detokenize_file(src_full_path, dest_full_path)
+                window["-STATUS-"].update(
+                    f"Done — {line_count} lines written to {dest_full_path.name}"
+                )
+            except Exception as exc:
+                sg.popup_error(str(exc))
+
+    window.close()
+
+
+# ---------------------------------------------------------------------------
+
+def main() -> int:
+    if len(sys.argv) > 1:
+        return run_cli()
+    if HAS_GUI:
+        run_gui()
+        return 0
+    print(
+        "Usage: gfa_detokenizer.py source.gfa [-o out.lst] [--identify]",
+        file=sys.stderr,
+    )
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
