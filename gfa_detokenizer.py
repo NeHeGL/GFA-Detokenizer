@@ -262,10 +262,6 @@ def render_line(raw: bytes, ident: list[list[str]], depth: int) -> tuple[str, in
     elif lcp in DEDENT_THIS_LINE_ONLY:
         if depth > 0:
             out.append("  " * (depth - 1))
-    elif lcp == 1796:
-        if depth > 0:
-            out.append("  " * depth)
-        depth += 1
     else:
         if depth > 0:
             out.append("  " * depth)
