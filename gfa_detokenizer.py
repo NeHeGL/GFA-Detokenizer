@@ -520,7 +520,7 @@ def detokenize_file(src: Path, dest: Path) -> tuple[int, dict]:
     info = identify_gfa(data)
     lines = _detokenize_data(data)
     text = "\n".join(lines) + "\n"
-    dest.write_text(text, newline="\n")
+    dest.write_text(text, newline="\n", encoding="latin1")
     return len(lines), info
 
 
