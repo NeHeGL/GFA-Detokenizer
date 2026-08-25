@@ -46,13 +46,13 @@ python gfa_detokenizer.py {filename}.gfa --identify
 
 The file format only carries a coarse revision byte, not the actual GFA-BASIC product version:
 - **format 3** → "GFA Basic 3.0" (the 3.00–3.4-era file layout)
-- **format 4** → "GFA Basic 3.5+" (unchanged from 3.5 through at least 3.78 — the layout never needed to change again, so this byte alone can't tell 3.5 from 3.78)
+- **format 4** → "GFA Basic 3.5+" (unchanged from 3.5 through at least 3.60TT — the layout never needed to change again, so this byte alone can't tell 3.5 from 3.60TT)
 
 When available, a more precise stamp is shown instead: some files carry an optional `"GB32"`-tagged record (found in the previously-unexplained trailing bytes of the format) written by **GBE**, a third-party GFA-BASIC editor (gfabasic.net) — e.g. `GFA-Basic Editor v3.70 68K`, recording the exact tool/version that last saved that specific file. It's a bonus when present, not something to rely on: files saved by the classic ROM-based editor never have it.
 
 ## Supported Files
 
-- GFA-BASIC 3.0 through 3.78+ tokenized `.gfa` source (the Atari ST editor's native save format — Compiler output `.PRG` files are a different, unrelated format and are not handled here). See [Version detection](#version-detection) below for why "3.0 through 3.78+" instead of a single number.
+- GFA-BASIC 3.0 through 3.60TT+ tokenized `.gfa` source (the Atari ST editor's native save format — Compiler output `.PRG` files are a different, unrelated format and are not handled here). See [Version detection](#version-detection) below for why "3.0 through 3.60TT+" instead of a single number.
 
 **Not supported:** GFA-BASIC 1.x/2.x files (different magic bytes and header layout entirely — detected and reported clearly rather than misread), the separate Amiga/DOS/Windows dialects of GFA-BASIC, `PSAVE`-protected files (a handful of `PSAVE` files in the wild use a different identifier-pool layout that isn't decoded correctly yet).
 
@@ -70,5 +70,5 @@ The format-parsing approach (header layout, identifier-pool structure, token dis
 - `INLINE` statements' payload is raw 68000 machine code, not GFA-BASIC tokens — it's reported as a byte count rather than decoded.
 - Blank editor lines are stored internally as an empty `'` (REM) comment rather than a distinct "blank line" marker; the output reflects that (a lone `'`), matching what the real file contains.
 - Bytes above 0x7F in strings and comments (accented letters, box-drawing characters, etc. from the Atari ST character set) are preserved byte-for-byte via a `latin1` passthrough rather than translated to their real Unicode meaning — matching the companion Tokenizer's own encoding, so files containing them (e.g. German-language comments) round-trip exactly instead of crashing on output.
-- Verified line-for-line against real ground truth: all four hand-transcribed `.GFA`/source pairs in the companion GFA Decompiler project, and — a stronger check — the actual GFA-Basic Editor v3.78 toolchain's own bundled `.gfa` sample files, several of which decode to genuinely coherent, well-formed source (`PROCEDURE`/`RETURN`, `IF`/`ENDIF`, real library calls) with no unrecognized-token placeholders.
+- Verified line-for-line against real ground truth: all four hand-transcribed `.GFA`/source pairs in the companion GFA Decompiler project, and — a stronger check — the actual GFA-Basic Editor 3.60TT toolchain's own bundled `.gfa` sample files, several of which decode to genuinely coherent, well-formed source (`PROCEDURE`/`RETURN`, `IF`/`ENDIF`, real library calls) with no unrecognized-token placeholders.
 - Also ran against a random sample of a ~1900-file PD archive: about 95% parse without crashing. That figure measures robustness (nothing raised an exception), not verified correctness — there's no independent ground truth for that broader sample, so some of those 95% could still have subtle mis-decodes on statement types the verified samples never exercised.

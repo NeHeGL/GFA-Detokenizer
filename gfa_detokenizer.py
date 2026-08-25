@@ -62,8 +62,8 @@ GFARECL = {3: (10, 38), 4: (10, 38)}  # (magic length, sep count) per version
 # The on-disk "version" byte is a coarse *file-format* revision, not the
 # GFA-BASIC product release number -- per gfalist's sky.h: 3 = "Atari V3.0",
 # 4 = "Atari V3.5". Confirmed empirically too: our older 3.00-era samples are
-# all tagged 3, while GFA-Basic Editor v3.78's samples are all tagged 4 --
-# format 4 covers 3.5 through at least 3.78, not a "GFA-BASIC 4.x" product.
+# all tagged 3, while GFA-Basic Editor 3.60TT's samples are all tagged 4 --
+# format 4 covers 3.5 through at least 3.60TT, not a "GFA-BASIC 4.x" product.
 VERSION_LABELS = {3: "GFA Basic 3.0", 4: "GFA Basic 3.5+"}
 
 
