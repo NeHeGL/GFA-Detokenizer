@@ -520,7 +520,15 @@ def detokenize_file(src: Path, dest: Path) -> tuple[int, dict]:
     info = identify_gfa(data)
     lines = _detokenize_data(data)
     text = "\n".join(lines) + "\n"
-    dest.write_text(text, newline="\n", encoding="latin1")
+    # CRLF, not LF: confirmed against a real GFA-BASIC editor's own
+    # saved .lst (the companion GFA Decompiler project's Hatari-based
+    # verification) -- an LF-only .lst fails to merge/import into the
+    # real editor at all, even though it reads back fine through this
+    # project's own tools (same class of gap as the GFA Tokenizer bugs
+    # found in the same session: round-tripping through this project's
+    # own pair never exercises what the real environment actually
+    # requires).
+    dest.write_text(text, newline="\r\n", encoding="latin1")
     return len(lines), info
 
 
