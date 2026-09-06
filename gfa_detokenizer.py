@@ -249,27 +249,20 @@ DEDENT_BEFORE = {
     4, 12, 20, 28, 36, 44, 52,
     124, 128, 132, 136, 140, 144, 148, 152, 156, 160, 164, 168, 204, 208,
 }
-# lcp values that dedent for this line only (depth unchanged afterward)
+# lcp values that dedent for this line only (depth unchanged afterward).
 #
-# 252 (label declaration -- GFALCT[63] is '', no keyword text at all,
-# just the identifier + ':' via the generic var-ref path) looked like it
-# might not belong in this group: real-world MONITOR.LST (ST Computer
-# 1990/05) has a label inside a DO loop ('marke1:') rendered at the SAME
-# depth as its sibling statements, not one less, which this formula gets
-# wrong (0 spaces instead of 2, at depth_in=1). But removing 252 from
-# this set breaks the OFFICIAL ground truth instead: gb36test_archive's
-# own hell.gfa has two labels ('var_length:'/'var_2field:') at the exact
-# same lcp=252/depth_in=1 that DO need the dedent -- real output has them
-# flush left, not indented. Same lcp, same depth, opposite correct
-# answer in the two samples -- something besides lcp/depth distinguishes
-# them that hasn't been found yet (hell's labels are DATA/RESTORE
-# targets; MONITOR's is a GOTO target -- unconfirmed whether that's
-# actually it, or whether MONITOR.LST is simply not genuine LIST output
-# of its neighboring .GFA to begin with, per this project's own notes on
-# unverified real-world archive pairings). Left as gfalist's original
-# grouping (matches the higher-confidence official ground truth) rather
-# than guessed at further -- a fix was drafted, found to break hell.gfa,
-# and reverted.
+# 252 (label declaration) looked like it might not belong in this group
+# -- real-world MONITOR.LST (ST Computer 1990/05) has a label inside a
+# DO loop ('marke1:') indented same as its siblings, which this formula
+# renders flush left instead. But the official gb36test_archive's own
+# hell.gfa has labels needing the exact opposite (flush left, matching
+# this formula) at the identical lcp/depth. Settled by running the real
+# gfalist.exe (codeberg.org/kollo/gfalist, the upstream C reference this
+# tool ports) directly against MONITOR.GFA: it also renders 'marke1:'
+# flush left, agreeing with this tool and with hell.gfa, disagreeing
+# with MONITOR.LST. Two independent authorities outvote the one archived
+# file -- MONITOR.LST simply isn't genuine LIST output of its
+# neighboring .GFA. Not a bug; grouping is correct as-is. (See DEVLOG.)
 DEDENT_THIS_LINE_ONLY = {56, 60, 64, 224, 252}
 
 END_OF_PROGRAM = "\x00END_OF_PROGRAM\x00"
