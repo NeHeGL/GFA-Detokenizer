@@ -195,8 +195,19 @@ def format_number(num: int, base: int) -> str:
         return GFANCT[0]
     sign = ""
     if num < 0:
-        sign = "-"
-        num = -num
+        if base == 10:
+            sign = "-"
+            num = -num
+        else:
+            # Hex/octal/binary literals are the value's raw 32-bit two's
+            # complement bit pattern, not a signed magnitude -- GFA-Basic
+            # prints them unsigned (e.g. &HFFFFFFFF, never &H-1).
+            # Confirmed against the real compiler's own bundled test
+            # archive (gb36test_archive/default5.gfa/.lst): 'STR$(&HF)'
+            # through 'STR$(&HFFFFFFFF)' round-trips exactly through this
+            # path, and the all-ones case is exactly where the old
+            # signed formatting broke (came out '&H-1').
+            num &= 0xFFFFFFFF
     digits = []
     while num != 0:
         digits.append(GFANCT[num % base])
