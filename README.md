@@ -63,7 +63,7 @@ When available, a more precise stamp is shown instead: some files carry an optio
 3. Walks the program listing — a sequence of length-prefixed lines — converting each line's token bytes back into GFA-BASIC keywords, operators, numbers, and resolved variable names, using the real keyword/operator tables extracted from GFA-BASIC.
 4. Reconstructs indentation from the same depth-tracking rules the original editor used for `FOR`/`NEXT`, `IF`/`ELSE`, `DO`/`LOOP`, etc.
 
-The format-parsing approach (header layout, identifier-pool structure, token dispatch) is ported from [gfalist](https://github.com/mmuman/gfalist) by Peter Backes (GPL-2.0), a listing tool for the same file format; see its `sky.c`/`tables.c`. The Python implementation here is a fresh port for standalone GUI/CLI use, not a copy of the C source.
+The format-parsing approach (header layout, identifier-pool structure, token dispatch) is ported from [gfalist](https://codeberg.org/kollo/gfalist) by Peter Backes (GPL-2.0), a listing tool for the same file format; see its `sky.c`/`tables.c`. The Python implementation here is a fresh port for standalone GUI/CLI use, not a copy of the C source.
 
 ## Notes
 

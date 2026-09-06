@@ -2,7 +2,7 @@
 """Detokenize GFA-BASIC3 .GFA source files into readable .LST listings.
 
 Port of the relevant format-parsing logic from gfalist (Peter Backes,
-GPL-2.0, github.com/mmuman/gfalist) -- sky.c's header/identifier-pool/
+GPL-2.0, codeberg.org/kollo/gfalist) -- sky.c's header/identifier-pool/
 line-token structure and gf4tp_tp()'s per-line token-to-text conversion --
 driven by the keyword/operator tables extracted from its tables.c
 (see gfa_token_tables.json).
