@@ -2,7 +2,7 @@
 
 ![GFA Detokenizer](app_image.jpg)
 
-**Direction: `.gfa` -> `.lst`** (tokenized binary in, readable source out). For the reverse direction (`.lst` -> `.gfa`), see the companion [GFA Tokenizer](https://github.com/) project.
+**Direction: `.gfa` -> `.lst`** (tokenized binary in, readable source out). For the reverse direction (`.lst` -> `.gfa`), see the companion [GFA Tokenizer](https://github.com/NeHeGL/GFA-Tokenizer) project.
 
 Converts GFA-BASIC tokenized `.gfa` source files back into readable `.lst` listings — the format the Atari ST GFA-BASIC editor saves programs in. Produces a syntactically valid, indented GFA-BASIC source listing, including comments, `PROCEDURE` blocks, and control-flow structure.
 
