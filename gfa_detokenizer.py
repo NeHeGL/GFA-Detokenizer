@@ -609,6 +609,10 @@ def run_cli(argv: list[str] | None = None) -> int:
                         help="Output file (default: <name>.lst)")
     parser.add_argument("--identify", action="store_true",
                         help="Show file info and exit")
+    parser.add_argument("--var-order-out", type=Path, metavar="FILE",
+                        help="also write the file's identifier order (variables, arrays, labels, procedures, "
+                             "functions) to FILE; give it to the GFA Tokenizer's --var-order to rebuild the "
+                             "exact same variable table (a listing alone only holds first-use order)")
     parser.add_argument("--inline-dir", type=Path, metavar="DIR",
                         help="write each INLINE statement's machine code to DIR/code_NNN.inl "
                              "(NNN = 1, 2, ... in source order); pass the same DIR to the "
@@ -632,6 +636,17 @@ def run_cli(argv: list[str] | None = None) -> int:
 
     output = args.output or args.input.with_suffix(".lst")
     line_count, info = detokenize_file(args.input, output)
+    if args.var_order_out:
+        _data = args.input.read_bytes()
+        _v, _sep, _pb = parse_header(_data)
+        _pool = parse_identifier_pool(_data, _sep, _pb)
+        _prefix = {10: "label:", 11: "proc:", 14: "func:", 15: "func$:"}
+        _lines = []
+        for _t, _names in enumerate(_pool):
+            for _n in _names:
+                _lines.append(_prefix[_t] + _n if _t in _prefix else _n + GFAVST[_t])
+        args.var_order_out.write_text("\n".join(_lines) + "\n", encoding="latin1")
+        print(f"Names   : {len(_lines)} written to {args.var_order_out}")
     if args.inline_dir and INLINE_BLOCKS:
         args.inline_dir.mkdir(parents=True, exist_ok=True)
         for n, block in enumerate(INLINE_BLOCKS, 1):
