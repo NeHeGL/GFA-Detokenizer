@@ -52,6 +52,7 @@ When available, a more precise stamp is shown instead: some files carry an optio
 
 ## Supported Files
 
+- GFA-BASIC 3.78 (GBE) commands, functions and constants are decoded too, using the 3.78 editor's own tables (`gfa_token_tables_378.json`).
 - GFA-BASIC 3.0 through 3.60TT+ tokenized `.gfa` source (the Atari ST editor's native save format — Compiler output `.PRG` files are a different, unrelated format and are not handled here). See [Version detection](#version-detection) below for why "3.0 through 3.60TT+" instead of a single number.
 
 **Not supported:** GFA-BASIC 1.x/2.x files (different magic bytes and header layout entirely — detected and reported clearly rather than misread), the separate Amiga/DOS/Windows dialects of GFA-BASIC, `PSAVE`-protected files (a handful of `PSAVE` files in the wild use a different identifier-pool layout that isn't decoded correctly yet).
@@ -67,7 +68,7 @@ The format-parsing approach (header layout, identifier-pool structure, token dis
 
 ## Notes
 
-- `INLINE` statements' payload is raw 68000 machine code, not GFA-BASIC tokens — it's reported as a byte count rather than decoded.
+- `INLINE` statements' payload is raw 68000 machine code, not GFA-BASIC tokens. The listing shows `INLINE var%,length`; `--inline-dir DIR` writes each block to `DIR/code_NNN.inl` (N-th INLINE in source order), and the GFA Tokenizer's `--inline-dir` embeds them again.
 - Blank editor lines are stored internally as an empty `'` (REM) comment rather than a distinct "blank line" marker; the output reflects that (a lone `'`), matching what the real file contains.
 - Bytes above 0x7F in strings and comments (accented letters, box-drawing characters, etc. from the Atari ST character set) are preserved byte-for-byte via a `latin1` passthrough rather than translated to their real Unicode meaning — matching the companion Tokenizer's own encoding, so files containing them (e.g. German-language comments) round-trip exactly instead of crashing on output.
 - Output lines are joined with CRLF, matching the real GFA-BASIC editor's own saved `.lst` files exactly — plain LF reads back fine through this project's own tools but fails to merge/import into the real editor at all.

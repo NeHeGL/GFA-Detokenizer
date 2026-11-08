@@ -5,7 +5,7 @@ a = Analysis(
     ['gfa_detokenizer.py'],
     pathex=[],
     binaries=[],
-    datas=[('gfa_token_tables.json', '.'), ('icon.ico', '.')],
+    datas=[('gfa_token_tables.json', '.'), ('gfa_token_tables_378.json', '.'), ('icon.ico', '.')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

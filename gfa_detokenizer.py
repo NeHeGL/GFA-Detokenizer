@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import struct
 import sys
 from pathlib import Path
@@ -56,6 +57,27 @@ GFASFT: list[str] = _tables["gfasft"]  # indexed by secondary function token
 # Variable-suffix text, by type index (from sky.c gfavst)
 GFAVST = ["#", "$", "%", "!", "#(", "$(", "%(", "!(", "&", "|", "", "", "&(", "|(", "", "$"]
 GFANCT = "0123456789ABCDEF"
+
+# GFA-BASIC 3.78 (GBE) additions, read from the 3.78 editor's own tables:
+# statement names by lcp, single-byte function entries the 3.6 table leaves
+# blank, and the two-byte function codes (high byte d1..d4).
+_t378 = json.loads(_resource_path("gfa_token_tables_378.json").read_text())
+GFALCT378: set[int] = set()
+for _k, _v in _t378["lcp"].items():
+    _i = int(_k) // 4
+    while len(GFALCT) <= _i:
+        GFALCT.append("")
+    if not GFALCT[_i].strip():
+        GFALCT[_i] = _v
+        GFALCT378.add(_i)
+for _k, _v in _t378["pft"].items():
+    if not GFAPFT[int(_k)].strip():
+        GFAPFT[int(_k)] = _v
+GFASFT378: dict[int, str] = {int(_k): _v for _k, _v in _t378["sft"].items()}
+
+# INLINE data blocks met while detokenizing (one bytes object per INLINE
+# statement, in source order). Reset by _detokenize_data.
+INLINE_BLOCKS: list[bytes] = []
 
 GFARECL = {3: (10, 38), 4: (10, 38)}  # (magic length, sep count) per version
 
@@ -292,7 +314,13 @@ def render_line(raw: bytes, ident: list[list[str]], depth: int) -> tuple[str, in
         if lcp in INDENT_AFTER:
             depth += 1
 
-    out.append(GFALCT[lct] if lct < len(GFALCT) else f"<lct{lct}>")
+    if lct in GFALCT378:
+        _nm = GFALCT[lct].strip()
+        out.append(_nm)
+        if not _nm.endswith(("(", "{")) and pos < len(raw) and raw[pos] != 0x46:
+            out.append(" ")
+    else:
+        out.append(GFALCT[lct] if lct < len(GFALCT) else f"<lct{lct}>")
 
     # --- TYPE switch (statement-specific header decoding) ---
     if lcp in (456, 460, 464, 468, 1644, 1016):  # REM, ', ==>, DATA, $, .
@@ -419,8 +447,10 @@ def render_line(raw: bytes, ident: list[list[str]], depth: int) -> tuple[str, in
                 out.append(raw[pos:end].decode("latin1"))
                 pos = end + 1
                 pos += pos & 0x01
-            else:  # real INLINE data statement
-                out.append(f" ## INLINE: {len(raw) - pos} bytes (raw machine code, not decoded) ## ")
+            else:  # INLINE data statement: the `,length` is already in the text
+                _m = re.search(r",(\d+)$", "".join(out))
+                _n = int(_m.group(1)) if _m else len(raw) - pos
+                INLINE_BLOCKS.append(bytes(raw[pos:pos + _n]))
                 pos = len(raw)
             break
         elif pft in (198, 199):
@@ -457,12 +487,21 @@ def render_line(raw: bytes, ident: list[list[str]], depth: int) -> tuple[str, in
             sft = raw[pos]
             pos += 1
             out.append(GFASFT[sft] if sft < len(GFASFT) else f"<sft{sft}>")
+        elif 209 <= pft <= 212 and pos < len(raw):
+            code = (pft << 8) | raw[pos]
+            pos += 1
+            out.append(GFASFT378.get(code, f"<sft{code:04x}>"))
         elif pft in (215, 216, 217, 218, 219, 220, 221, 223):
             if pft in (215, 217, 219, 221):
                 pos += 1
             raw8 = raw[pos : pos + 8]
             pos += 8
             val = gfa_float_to_double(raw8) if len(raw8) == 8 else 0.0
+            if pft in (215, 216, 217, 218, 219, 220) and len(raw8) == 8 and (raw8[6] & 0x80):
+                # signed-negative radix literal: magnitude's packed float with
+                # the last two bytes negated (e.g. &HFFFFFDF0 = -528)
+                _tail = (-int.from_bytes(raw8[6:8], 'big')) & 0xFFFF
+                val = (1 << 32) - gfa_float_to_double(raw8[:6] + _tail.to_bytes(2, 'big'))
             if pft in (216, 215):
                 out.append("&O" + format_number(int(val), 8))
             elif pft in (218, 217):
@@ -522,6 +561,7 @@ def _detokenize_data(data: bytes) -> list[str]:
     ident = parse_identifier_pool(data, sep, pool_base)
     lines_raw = split_listing_lines(data, sep, pool_base)
 
+    INLINE_BLOCKS.clear()
     depth = 0
     out_lines = []
     for raw in lines_raw:
@@ -569,6 +609,10 @@ def run_cli(argv: list[str] | None = None) -> int:
                         help="Output file (default: <name>.lst)")
     parser.add_argument("--identify", action="store_true",
                         help="Show file info and exit")
+    parser.add_argument("--inline-dir", type=Path, metavar="DIR",
+                        help="write each INLINE statement's machine code to DIR/code_NNN.inl "
+                             "(NNN = 1, 2, ... in source order); pass the same DIR to the "
+                             "GFA Tokenizer's --inline-dir to embed them again")
     args = parser.parse_args(argv)
 
     if not args.input:
@@ -588,6 +632,11 @@ def run_cli(argv: list[str] | None = None) -> int:
 
     output = args.output or args.input.with_suffix(".lst")
     line_count, info = detokenize_file(args.input, output)
+    if args.inline_dir and INLINE_BLOCKS:
+        args.inline_dir.mkdir(parents=True, exist_ok=True)
+        for n, block in enumerate(INLINE_BLOCKS, 1):
+            (args.inline_dir / f"code_{n:03d}.inl").write_bytes(block)
+        print(f"INLINE  : {len(INLINE_BLOCKS)} block(s) written to {args.inline_dir}")
     print(f"Format  : {version_label(info['version'])}")
     if info["editor_stamp"]:
         print(f"Saved with : {info['editor_stamp']}")
