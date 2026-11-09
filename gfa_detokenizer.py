@@ -153,6 +153,13 @@ def _to_lower_ascii(b: int) -> int:
 
 def parse_identifier_pool(data: bytes, sep: list[int], pool_base: int) -> list[list[str]]:
     """Returns ident[16], each a list of variable/array/label/proc names (lowercased)."""
+    # Some GBE saves (e.g. ECHELTST.GFA) use sep[16]==0: listing starts at pool_base
+    # with no separate name bytes, while sep[20..] still carry slot counts.
+    if sep[16] == 0:
+        return [
+            [""] * ((sep[20 + i] - sep[19 + i]) // 4)
+            for i in range(16)
+        ]
     pool_end = pool_base + sep[16]
     pos = pool_base + sep[0]
     ident: list[list[str]] = []
