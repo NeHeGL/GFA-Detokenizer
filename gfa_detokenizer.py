@@ -262,9 +262,17 @@ def gfa_float_to_double(raw8: bytes) -> float:
 
 
 def format_double(v: float) -> str:
+    """Text of a real literal as the 3.78 editor's own export writes it: 12 significant digits (the
+    packed 48-bit-mantissa floats carry noise below that), E-form like 1.0E-06 / 4.3705E+14."""
     if v == int(v) and abs(v) < 1e15:
         return str(int(v))
-    return repr(v)
+    s = "%.12g" % v
+    if "e" in s:
+        mant, ex = s.split("e")
+        if "." not in mant:
+            mant += ".0"
+        s = mant + "E" + ex[0] + ex[1:].zfill(2)
+    return s
 
 
 # lcp values that increase indent depth *after* this line (opening constructs)
@@ -493,7 +501,7 @@ def render_line(raw: bytes, ident: list[list[str]], depth: int) -> tuple[str, in
         elif pft == 208:
             sft = raw[pos]
             pos += 1
-            out.append(GFASFT[sft] if sft < len(GFASFT) else f"<sft{sft}>")
+            out.append(GFASFT[sft] if sft < len(GFASFT) and GFASFT[sft] else GFASFT378.get(0xD000 | sft, f"<sft{sft}>"))
         elif 209 <= pft <= 212 and pos < len(raw):
             code = (pft << 8) | raw[pos]
             pos += 1
