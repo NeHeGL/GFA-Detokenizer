@@ -203,11 +203,46 @@ def split_listing_lines(data: bytes, sep: list[int], pool_base: int) -> list[byt
     return lines
 
 
+# The editor hides a variable's type suffix when it equals the DEFxxx default of the name's first letter
+# (gbe.prg 0x500fe: default table at 0x4f578, rebuilt before an export by scanning every DEFINT/DEFFLT/DEFBYT/
+# DEFWRD/DEFBIT/DEFSTR line in listing order, 0x4563e; type bytes at 0x4fd42; array groups are type+4).
+DEF_LCP_TYPE = {1524: 2, 1528: 0, 1532: 9, 1536: 8, 1540: 3, 1544: 1}   # DEFINT DEFFLT DEFBYT DEFWRD DEFBIT DEFSTR
+_DEF_TYPES: dict[str, int] = {}     # upper-case first letter -> default scalar group (absent: 0, float)
+
+
+def scan_def_types(lines_raw: list[bytes]) -> None:
+    _DEF_TYPES.clear()
+    for raw in lines_raw:
+        if len(raw) < 4:
+            continue
+        lcp = (raw[0] << 8) | raw[1]
+        typ = DEF_LCP_TYPE.get(lcp)
+        if typ is None or raw[2] != 0xDE:
+            continue
+        s = raw[4: 4 + raw[3]].decode("latin1")
+        i = 0
+        while i < len(s):
+            c = s[i].upper()
+            i += 1
+            if not "A" <= c <= "Z":
+                continue
+            hi = c
+            if i + 1 < len(s) and s[i] == "-" and "A" <= s[i + 1].upper() <= "Z":
+                hi = s[i + 1].upper()
+                i += 2
+            lo, hi = min(c, hi), max(c, hi)
+            for k in range(ord(lo), ord(hi) + 1):
+                _DEF_TYPES[chr(k)] = typ
+
+
 def resolve_var(ident: list[list[str]], type_: int, var: int) -> str:
     try:
         name = ident[type_][var]
     except IndexError:
         name = f"v{type_:x}_{var:x}"
+    base = type_ - 4 if type_ in (4, 5, 6, 7, 12, 13) else type_
+    if type_ not in (10, 11, 14, 15) and name and _DEF_TYPES.get(name[0].upper(), 0) == base:
+        return name + ("(" if type_ in (4, 5, 6, 7, 12, 13) else "")      # default type: no suffix
     return name + GFAVST[type_]
 
 
@@ -565,6 +600,7 @@ def _count_output_lines(lines_raw: list[bytes]) -> int:
 def identify_gfa(data: bytes) -> dict:
     vers, sep, pool_base = parse_header(data)
     lines_raw = split_listing_lines(data, sep, pool_base)
+    scan_def_types(lines_raw)
     return {
         "version": vers,
         "line_count": _count_output_lines(lines_raw),
