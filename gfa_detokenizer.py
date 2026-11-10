@@ -262,11 +262,11 @@ def gfa_float_to_double(raw8: bytes) -> float:
 
 
 def format_double(v: float) -> str:
-    """Text of a real literal as the 3.78 editor's own export writes it: 12 significant digits (the
+    """Text of a real literal as the 3.78 editor's own export writes it: 13 significant digits (the
     packed 48-bit-mantissa floats carry noise below that), E-form like 1.0E-06 / 4.3705E+14."""
     if v == int(v) and abs(v) < 1e15:
         return str(int(v))
-    s = "%.12g" % v
+    s = "%.13g" % v
     if "e" in s:
         mant, ex = s.split("e")
         if "." not in mant:
@@ -332,7 +332,7 @@ def render_line(raw: bytes, ident: list[list[str]], depth: int) -> tuple[str, in
     if lct in GFALCT378:
         _nm = GFALCT[lct].strip()
         out.append(_nm)
-        if not _nm.endswith(("(", "{")) and pos < len(raw) and raw[pos] != 0x46:
+        if not _nm.endswith(("(", "{", "=")) and pos < len(raw) and raw[pos] != 0x46:
             out.append(" ")
     else:
         out.append(GFALCT[lct] if lct < len(GFALCT) else f"<lct{lct}>")
@@ -544,6 +544,8 @@ def render_line(raw: bytes, ident: list[list[str]], depth: int) -> tuple[str, in
             out.append(resolve_var(ident, i, v))
         else:
             out.append(GFAPFT[pft] if pft < len(GFAPFT) else f"<pft{pft}>")
+            if pft == 74 and pos < len(raw) and raw[pos] == 35:    # THEN (..): the editor keeps the blank
+                out.append(" ")
 
     return "".join(out), depth
 
