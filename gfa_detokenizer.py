@@ -369,7 +369,7 @@ def render_line(raw: bytes, ident: list[list[str]], depth: int) -> tuple[str, in
         out.append(_nm)
         if not _nm.endswith(("(", "{", "=")) and pos < len(raw) and raw[pos] != 0x46:
             out.append(" ")
-            if lcp == 2080:
+            if lcp in (2080, 1976):          # ENDSEEK, STRPOKE (generated: tools/build_dialect_data.py implicit_hash_378)
                 out.append("#")         # ENDSEEK: the editor's print script writes the channel '#' itself (a 4d marker token adds a second one)
     else:
         out.append(GFALCT[lct] if lct < len(GFALCT) else f"<lct{lct}>")
