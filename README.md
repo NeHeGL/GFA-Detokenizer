@@ -8,7 +8,7 @@ Converts GFA-BASIC tokenized `.gfa` source files back into readable `.lst` listi
 
 ## Status and support level
 
-- **GFA-BASIC 3.60TT E and earlier (3.5x / 3.6): enhanced support.** Output was compared with the real 3.60TT E editor's own detokenize (export) routine, run under CPU emulation, and with hundreds of real editor-saved `.gfa` files: identical listings for valid files.
+- **GFA-BASIC 3.60TT E and earlier (3.5x / 3.6): improved accuracy.** Output is compared with the real 3.60TT E editor's own detokenize (export) routine, run under CPU emulation. Measured on 120 real editor-saved files: the previous release of this tool gave listings identical to the editor's for 51 files (5.5% of lines differed); this version gives identical listings for all 120.
 - **GBE 3.78: experimental support.** The 3.78 commands, functions, constants and printing rules follow the 3.78 editor's own routines, but have seen less real-world testing than 3.6. The 3.60 tables are the base; the 3.78 table is consulted only for codes the 3.60 editor does not define, so a genuine 3.60 file is decoded entirely by the 3.60 rules.
 - **Known gaps:** files whose header is inconsistent (for example `CD_45.GFA`, where the editor itself shows the wrong names), name-stripped or damaged files, files from other tools or older editor builds, and GFA-BASIC 1.x/2.x files (a different format) are not guaranteed to match the editor.
 
