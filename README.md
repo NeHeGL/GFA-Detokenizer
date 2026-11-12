@@ -12,7 +12,7 @@ Converts GFA-BASIC tokenized `.gfa` source files back into readable `.lst` listi
 - **GBE 3.78: experimental support.** The 3.78 commands, functions, constants and printing rules follow the 3.78 editor's own routines, but have seen less real-world testing than 3.6. The 3.60 tables are the base; the 3.78 table is consulted only for codes the 3.60 editor does not define, so a genuine 3.60 file is decoded entirely by the 3.60 rules.
 - **Known gaps:** files whose header is inconsistent (for example `CD_45.GFA`, where the editor itself shows the wrong names), name-stripped or damaged files, files from other tools or older editor builds, and GFA-BASIC 1.x/2.x files (a different format) are not guaranteed to match the editor.
 
-**This is a work in progress. Please report problems** (a `.gfa` that fails to convert, or a listing that differs from what the GFA-BASIC editor exports), ideally with the `.gfa` file and the editor version, via the GitHub issue tracker.
+**This is a work in progress.** If you run into any problem, please let me know through the GitHub issue tracker and include as much detail as you can: the ``.gfa` file (and the listing the editor exports for it)`, the exact steps you took, what you expected to happen, what actually happened (error messages or screenshots help), and which editor and version you were using (GFA-BASIC 3.60TT E or GBE 3.78). The more detail, the faster I can reproduce and fix it.
 
 ## Requirements
 
