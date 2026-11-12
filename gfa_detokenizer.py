@@ -166,6 +166,11 @@ def parse_identifier_pool(data: bytes, sep: list[int], pool_base: int) -> list[l
     for i in range(16):
         count = (sep[20 + i] - sep[19 + i]) // 4
         names = []
+        # The editor starts group i at the header's own offset sep[i], not where the previous group ended. They are equal in
+        # every normal file; CD_45.GFA stores 0 for two groups and the 3.60TT E editor then shows the first group's names
+        # for them (a8%, d8%, ... instead of scr%, scr1%).
+        if i > 0 and sep[i] != pos - pool_base and 0 <= sep[i] < sep[16]:
+            pos = pool_base + sep[i]
         group_start = pos
         for _ in range(count):
             if pos >= len(data):
