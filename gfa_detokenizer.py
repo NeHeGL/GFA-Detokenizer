@@ -647,7 +647,8 @@ def detokenize_file(src: Path, dest: Path) -> tuple[int, dict]:
     # found in the same session: round-tripping through this project's
     # own pair never exercises what the real environment actually
     # requires).
-    dest.write_text(text, newline="\r\n", encoding="latin1")
+    # Lines end in CRLF, but a line feed INSIDE a string literal (stadegas.gfa) stays a bare LF, as the editor exports it.
+    dest.write_bytes(("\r\n".join(lines) + "\r\n").encode("latin1"))
     return len(lines), info
 
 
