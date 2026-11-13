@@ -616,6 +616,10 @@ def identify_gfa(data: bytes) -> dict:
     }
 
 
+# Line numbers (1-based) of damaged lines the last detokenization had to skip over
+DECODE_WARNINGS: list[int] = []
+
+
 def _detokenize_data(data: bytes) -> list[str]:
     vers, sep, pool_base = parse_header(data)
     if data[0] == 0xFF:
@@ -630,11 +634,19 @@ def _detokenize_data(data: bytes) -> list[str]:
     INLINE_BLOCKS.clear()
     depth = 0
     out_lines = []
-    for raw in lines_raw:
+    DECODE_WARNINGS.clear()
+    for lineno, raw in enumerate(lines_raw, 1):
         if len(raw) < 2:
             out_lines.append("")
             continue
-        text, depth = render_line(raw, ident, depth)
+        try:
+            text, depth = render_line(raw, ident, depth)
+        except (IndexError, ValueError, struct.error):
+            # A damaged line (for example a length byte changed by an ASCII-mode file transfer). The editor loads such
+            # a file anyway, so keep going and mark the line instead of giving up on the whole file.
+            DECODE_WARNINGS.append(lineno)
+            out_lines.append(f"' [line {lineno} could not be decoded: damaged line in the file]")
+            continue
         if text == END_OF_PROGRAM:
             break
         out_lines.append(text)
@@ -707,6 +719,9 @@ def run_cli(argv: list[str] | None = None) -> int:
     except GfaFormatError as exc:
         print(f"{args.input.name}: {exc}", file=sys.stderr)
         return 1
+    if DECODE_WARNINGS:
+        print(f"warning: {len(DECODE_WARNINGS)} damaged line(s) could not be decoded and were marked in the output: "
+              + ", ".join(map(str, DECODE_WARNINGS[:10])), file=sys.stderr)
     if args.var_order_out:
         _data = args.input.read_bytes()
         _v, _sep, _pb = parse_header(_data)
