@@ -163,6 +163,7 @@ def parse_identifier_pool(data: bytes, sep: list[int], pool_base: int) -> list[l
     pool_end = pool_base + sep[16]
     pos = pool_base + sep[0]
     ident: list[list[str]] = []
+    ends: list[int] = []
     for i in range(16):
         count = (sep[20 + i] - sep[19 + i]) // 4
         names = []
@@ -180,13 +181,36 @@ def parse_identifier_pool(data: bytes, sep: list[int], pool_base: int) -> list[l
             raw = data[pos : pos + ln]
             pos += ln
             names.append(bytes(_to_lower_ascii(b) for b in raw).decode("latin1"))
+        ends.append(pos)
         consumed = pos - group_start
         if consumed & 1:
             pos += 1  # even-byte padding per group
         ident.append(names)
     if pos > pool_end:
         raise GfaFormatError("Identifier pool overran its declared bounds")
-    return ident
+    pool = _Pool(ident)
+    pool.data, pool.ends, pool.pool_end = data, ends, pool_end
+    return pool
+
+
+class _Pool(list):
+    """The name tables, plus the editor's habit of reading a table as part of one continuous run of names: an index past
+    the end of a table carries on into the bytes that follow (the padding byte, then the next table's names). A file
+    can refer to such a name (C09 uses 'pvk' this way), so resolve_var falls back to overflow_name()."""
+    data: bytes = b""
+    ends: list = []
+    pool_end: int = 0
+
+    def overflow_name(self, type_: int, var: int) -> str | None:
+        pos, n = self.ends[type_], len(self[type_])
+        while pos < self.pool_end and pos < len(self.data):
+            ln = self.data[pos]
+            pos += 1
+            if n == var:
+                return bytes(_to_lower_ascii(b) for b in self.data[pos : pos + ln]).decode("latin1")
+            pos += ln
+            n += 1
+        return None
 
 
 def split_listing_lines(data: bytes, sep: list[int], pool_base: int) -> list[bytes]:
@@ -244,7 +268,9 @@ def resolve_var(ident: list[list[str]], type_: int, var: int) -> str:
     try:
         name = ident[type_][var]
     except IndexError:
-        name = f"v{type_:x}_{var:x}"
+        name = ident.overflow_name(type_, var) if hasattr(ident, "overflow_name") else None
+        if name is None:
+            name = f"v{type_:x}_{var:x}"
     base = type_ - 4 if type_ in (4, 5, 6, 7, 12, 13) else type_
     if type_ not in (10, 11, 14, 15) and name and _DEF_TYPES.get(name[0].upper(), 0) == base:
         return name + ("(" if type_ in (4, 5, 6, 7, 12, 13) else "")      # default type: no suffix
