@@ -618,6 +618,12 @@ def identify_gfa(data: bytes) -> dict:
 
 def _detokenize_data(data: bytes) -> list[str]:
     vers, sep, pool_base = parse_header(data)
+    if data[0] == 0xFF:
+        # Saved with PSAVE: both real editors answer "File contains list protection (PSAVEd)" and show no
+        # listing, so there is no source text to reproduce (confirmed in GBE 3.78 on ECHELTST.GFA).
+        raise GfaFormatError(
+            "This file was saved with PSAVE (list protection). The GFA-BASIC editor shows no listing "
+            "for it either, so there is no source to extract")
     ident = parse_identifier_pool(data, sep, pool_base)
     lines_raw = split_listing_lines(data, sep, pool_base)
 

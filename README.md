@@ -63,7 +63,7 @@ When available, a more precise stamp is shown instead: some files carry an optio
 - GFA-BASIC 3.78 (GBE) commands, functions and constants are decoded too, using the 3.78 editor's own tables (`gfa_token_tables_378.json`).
 - GFA-BASIC 3.0 through 3.60TT+ tokenized `.gfa` source (the Atari ST editor's native save format — Compiler output `.PRG` files are a different, unrelated format and are not handled here). See [Version detection](#version-detection) below for why "3.0 through 3.60TT+" instead of a single number.
 
-**Not supported:** GFA-BASIC 1.x/2.x files (different magic bytes and header layout entirely — detected and reported clearly rather than misread), the separate Amiga/DOS/Windows dialects of GFA-BASIC, `PSAVE`-protected files (a handful of `PSAVE` files in the wild use a different identifier-pool layout that isn't decoded correctly yet).
+**Not supported:** GFA-BASIC 1.x/2.x files (different magic bytes and header layout entirely — detected and reported clearly rather than misread), the separate Amiga/DOS/Windows dialects of GFA-BASIC, `PSAVE`-protected files, which the real editors themselves open with no listing ("File contains list protection (PSAVEd)"); the Detokenizer reports them the same way instead of guessing.
 
 ## How It Works
 
