@@ -117,6 +117,8 @@ def parse_header(data: bytes) -> tuple[int, list[int], int]:
         raise GfaFormatError(f"Unsupported GFA-BASIC3 file-format version {vers}")
     mag_len, sep_count = GFARECL[vers]
     off = 2 + mag_len
+    if len(data) < off + 4 * sep_count:
+        raise GfaFormatError("File read error: too short (the header is cut off)")
     sep = [struct.unpack(">i", data[off + 4 * i : off + 4 * i + 4])[0] for i in range(sep_count)]
     pool_base = off + 4 * sep_count
     return vers, sep, pool_base
