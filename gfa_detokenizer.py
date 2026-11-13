@@ -702,7 +702,11 @@ def run_cli(argv: list[str] | None = None) -> int:
         return 0
 
     output = args.output or args.input.with_suffix(".lst")
-    line_count, info = detokenize_file(args.input, output)
+    try:
+        line_count, info = detokenize_file(args.input, output)
+    except GfaFormatError as exc:
+        print(f"{args.input.name}: {exc}", file=sys.stderr)
+        return 1
     if args.var_order_out:
         _data = args.input.read_bytes()
         _v, _sep, _pb = parse_header(_data)
