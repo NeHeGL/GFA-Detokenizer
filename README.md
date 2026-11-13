@@ -65,6 +65,8 @@ When available, a more precise stamp is shown instead: some files carry an optio
 
 **Not supported:** GFA-BASIC 1.x/2.x files (different magic bytes and header layout entirely — detected and reported clearly rather than misread), the separate Amiga/DOS/Windows dialects of GFA-BASIC, `PSAVE`-protected files, which the real editors themselves open with no listing ("File contains list protection (PSAVEd)"); the Detokenizer reports them the same way instead of guessing.
 
+**Damaged files:** files the real editors refuse ("File corrupt", "File read error: too short", "File version number incorrect") are reported with a clear message instead of being guessed at. A file the editor does load but that contains an individual damaged line (for example a length byte changed by an ASCII-mode transfer) is decoded in full, with the bad line replaced by a comment and a warning on the command line.
+
 ## How It Works
 
 1. Parses the fixed 164-byte header: a 38-entry pointer table (`sep[]`) giving the byte bounds of the identifier pool and the program listing, all relative to file offset 164.
