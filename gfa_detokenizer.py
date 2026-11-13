@@ -365,7 +365,7 @@ DEDENT_BEFORE = {
 # flush left, agreeing with this tool and with hell.gfa, disagreeing
 # with MONITOR.LST. Two independent authorities outvote the one archived
 # file -- MONITOR.LST simply isn't genuine LIST output of its
-# neighboring .GFA. Not a bug; grouping is correct as-is. (See DEVLOG.)
+# neighboring .GFA. Not a bug; grouping is correct as-is.
 DEDENT_THIS_LINE_ONLY = {56, 60, 64, 224, 252}
 
 END_OF_PROGRAM = "\x00END_OF_PROGRAM\x00"
