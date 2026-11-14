@@ -673,7 +673,7 @@ def _detokenize_data(data: bytes) -> list[str]:
             continue
         try:
             text, depth = render_line(raw, ident, depth)
-        except (IndexError, ValueError, struct.error):
+        except (IndexError, ValueError, ArithmeticError, struct.error):
             # A damaged line (for example a length byte changed by an ASCII-mode file transfer). The editor loads such
             # a file anyway, so keep going and mark the line instead of giving up on the whole file.
             DECODE_WARNINGS.append(lineno)
