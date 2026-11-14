@@ -162,6 +162,8 @@ def parse_identifier_pool(data: bytes, sep: list[int], pool_base: int) -> list[l
             [""] * ((sep[20 + i] - sep[19 + i]) // 4)
             for i in range(16)
         ]
+    if sep[16] < 0 or sep[0] < 0 or pool_base + sep[16] > len(data):
+        raise GfaFormatError("File corrupt: the header's offsets point outside the file")
     pool_end = pool_base + sep[16]
     pos = pool_base + sep[0]
     ident: list[list[str]] = []
@@ -217,6 +219,8 @@ class _Pool(list):
 
 def split_listing_lines(data: bytes, sep: list[int], pool_base: int) -> list[bytes]:
     """Returns raw token bytes for each program line."""
+    if sep[16] < 0 or pool_base + sep[16] > len(data):
+        raise GfaFormatError("File corrupt: the header's offsets point outside the file")
     listing_start = pool_base + sep[16]
     remaining = sep[19] - sep[16]
     pos = listing_start
