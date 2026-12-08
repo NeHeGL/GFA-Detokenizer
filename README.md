@@ -84,3 +84,9 @@ The format-parsing approach (header layout, identifier-pool structure, token dis
 - Output lines are joined with CRLF, matching the real GFA-BASIC editor's own saved `.lst` files exactly — plain LF reads back fine through this project's own tools but fails to merge/import into the real editor at all.
 - Verified byte-for-byte against real ground truth: all four hand-transcribed `.GFA`/source pairs in the companion GFA Decompiler project, and — a stronger check — the actual GFA-Basic Editor 3.60TT toolchain's own bundled `.gfa` sample files (`gb36test_archive`), which now diff byte-for-byte clean (not just line-for-line after stripping carriage returns) against this tool's own output, several of which decode to genuinely coherent, well-formed source (`PROCEDURE`/`RETURN`, `IF`/`ENDIF`, real library calls) with no unrecognized-token placeholders.
 - Also ran against a random sample of a ~1900-file PD archive: about 95% parse without crashing. That figure measures robustness (nothing raised an exception), not verified correctness — there's no independent ground truth for that broader sample, so some of those 95% could still have subtle mis-decodes on statement types the verified samples never exercised.
+
+## Support
+
+If you find this project useful, you can support my work on [Ko-fi](https://ko-fi.com/nehegl).
+
+[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/nehegl)
