@@ -1,24 +1,22 @@
-# PyInstaller output
-build/
-dist/
-
-# Python cache
-__pycache__/
-*.py[cod]
-*.pyo
-
-# Virtual environments
-venv/
-.venv/
-env/
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Detailed investigation/session log -- keeps full history for
-# continuity across sessions, but isn't meant for the public README
-DEVLOG.md
-
-# Local-only test material (needs the editors' own saves from a local drive); not part of the shipped tool.
-tests/
+# Ignore everything by default. Only the files listed below (what the build and release need) are published.
+# To publish a new file, add it here on purpose.
+*
+!.gitignore
+!GFA Detokenizer.spec
+!LICENSE
+!README.md
+!app_image.jpg
+!build.bat
+!gfa_detokenizer.py
+!gfa_token_tables.json
+!gfa_token_tables_378.json
+!icon.ico
+!icon.png
+!install.bat
+!make_icon.py
+!requirements.txt
+!start_app.bat
+!.github/
+!.github/FUNDING.yml
+!.github/workflows/
+!.github/workflows/release.yml
