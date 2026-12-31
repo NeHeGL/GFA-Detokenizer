@@ -6,6 +6,14 @@
 
 Converts GFA-BASIC tokenized `.gfa` source files back into readable `.lst` listings — the format the Atari ST GFA-BASIC editor saves programs in. Produces a syntactically valid, indented GFA-BASIC source listing, including comments, `PROCEDURE` blocks, and control-flow structure.
 
+## What's New
+
+### v2.0.0
+
+- **Added:** build scripts for Linux (`build_linux.sh`) and macOS (`build_mac.sh`). Windows is tested most; macOS is untested. The download is for Windows.
+- The Windows build script is now `build_windows.bat` (was `build.bat`).
+- No changes to the program itself on Windows.
+
 ## Status and support level
 
 - **GFA-BASIC 3.60TT E and earlier (3.5x / 3.6): improved accuracy.** Output is compared with the real 3.60TT E editor's own detokenize (export) routine, run under CPU emulation. Measured on 120 real editor-saved files: the previous release of this tool gave listings identical to the editor's for 51 files (5.5% of lines differed); this version gives identical listings for all 120.
