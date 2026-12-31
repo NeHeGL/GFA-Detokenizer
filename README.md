@@ -54,7 +54,7 @@ python gfa_detokenizer.py source.gfa --identify
 
 ## Building a standalone .exe
 
-`build_windows.bat` builds `dist\GFA Detokenizer.exe` via PyInstaller (no console window, custom icon) — no need to wait on the GitHub release workflow. It creates the `.venv` first if needed, generates `icon.ico` via `make_icon.py` if missing, then runs PyInstaller against `GFA Detokenizer.spec`.
+`build_windows.bat` builds `dist\GFA Detokenizer.exe` via PyInstaller (no console window, custom icon) — no need to wait on the GitHub release workflow. It creates the `.venv` first if needed, then runs PyInstaller against `GFA Detokenizer.spec`.
 
 ## Examples
 
