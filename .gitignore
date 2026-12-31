@@ -6,7 +6,6 @@
 !LICENSE
 !README.md
 !app_image.jpg
-!build_windows.bat
 !gfa_detokenizer.py
 !gfa_token_tables.json
 !gfa_token_tables_378.json
@@ -15,14 +14,10 @@
 !requirements.txt
 !setup.bat
 !setup.sh
-!setup_app.py
-!setup.json
 !.gitattributes
 !.github/
 !.github/FUNDING.yml
 !.github/workflows/
 !.github/workflows/release.yml
 .venv-unix/
-!build_linux.sh
 !.gitattributes
-!build_mac.sh
