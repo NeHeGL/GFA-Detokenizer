@@ -1,0 +1,27 @@
+{
+  "name": "GFA Detokenizer",
+  "python": {
+    "entry": "gfa_detokenizer.py",
+    "min": "3.11"
+  },
+  "modes": [
+    {
+      "key": "app",
+      "label": "Start app"
+    }
+  ],
+  "build": {
+    "win": "build_windows.bat",
+    "linux": "build_linux.sh",
+    "mac": "build_mac.sh"
+  },
+  "program": {
+    "win": "dist/GFA Detokenizer.exe",
+    "unix": "dist/GFA Detokenizer"
+  },
+  "apt": [
+    "python3-venv",
+    "python3-tk",
+    "binutils"
+  ]
+}

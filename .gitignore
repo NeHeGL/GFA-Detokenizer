@@ -12,10 +12,13 @@
 !gfa_token_tables_378.json
 !icon.ico
 !icon.png
-!install.bat
 !make_icon.py
 !requirements.txt
-!start_app.bat
+!setup.bat
+!setup.sh
+!setup_app.py
+!setup.json
+!.gitattributes
 !.github/
 !.github/FUNDING.yml
 !.github/workflows/
