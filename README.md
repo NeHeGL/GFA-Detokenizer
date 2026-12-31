@@ -35,7 +35,7 @@ python gfa_detokenizer.py source.gfa --identify
 
 ## Building a standalone .exe
 
-`build.bat` builds `dist\GFA Detokenizer.exe` via PyInstaller (no console window, custom icon) — no need to wait on the GitHub release workflow. It creates the `.venv` first if needed, generates `icon.ico` via `make_icon.py` if missing, then runs PyInstaller against `GFA Detokenizer.spec`.
+`build_windows.bat` builds `dist\GFA Detokenizer.exe` via PyInstaller (no console window, custom icon) — no need to wait on the GitHub release workflow. It creates the `.venv` first if needed, generates `icon.ico` via `make_icon.py` if missing, then runs PyInstaller against `GFA Detokenizer.spec`.
 
 ## Examples
 
@@ -90,3 +90,14 @@ The format-parsing approach (header layout, identifier-pool structure, token dis
 If you find this project useful, you can support my work on [Ko-fi](https://ko-fi.com/nehegl).
 
 [![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/nehegl)
+
+## Building on Linux and macOS
+
+```bash
+sh build_linux.sh   # Linux
+sh build_mac.sh     # macOS
+```
+
+On Ubuntu, Debian and Mint the Linux scripts install the system packages they need (`sudo` asks for your password).
+
+Needs Python 3.11+ with venv and tkinter (Debian/Ubuntu: `sudo apt install python3-venv python3-tk`). The program is written to `dist/`. Windows, Linux and macOS build files are included, but only Windows has been tested thoroughly. The release download is for Windows. On a Mac, get Python from Homebrew (`brew install python@3.12 python-tk@3.12`).
